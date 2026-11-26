@@ -3,6 +3,8 @@
  * Frontend Application Controller (Vanilla JS)
  */
 
+const API_BASE_URL = (window.APP_CONFIG && window.APP_CONFIG.API_BASE_URL) || '';
+
 // Application State
 const state = {
     expenses: [],
@@ -21,7 +23,7 @@ const state = {
     isLoading: false
 };
 
-// Receipt upload rules (must match the backend in app.py)
+// Receipt upload rules
 const RECEIPT_MAX_BYTES = 5 * 1024 * 1024; // 5 MB
 const RECEIPT_ALLOWED_TYPES = ['image/jpeg', 'image/png', 'application/pdf'];
 
@@ -147,7 +149,7 @@ function initTheme() {
 function setTheme(theme) {
     document.documentElement.setAttribute('data-theme', theme);
     localStorage.setItem('spendwise-theme', theme);
-    
+
     if (theme === 'dark') {
         elements.themeIconLight.classList.remove('hidden');
         elements.themeIconDark.classList.add('hidden');
@@ -266,17 +268,9 @@ function resetAllFilters() {
 // ==========================================================================
 
 async function fetchCategories() {
-    try {
-        const response = await fetch('/api/categories');
-        const data = await response.json();
-        if (data.status === 'success') {
-            state.categories = data.categories;
-            populateCategoryDropdowns(data.categories);
-        }
-    } catch (err) {
-        console.error('Failed to load categories:', err);
-        showToast('Error', 'Failed to load expense categories.', 'error');
-    }
+    const categories = Object.keys(CATEGORY_COLORS);
+    state.categories = categories;
+    populateCategoryDropdowns(categories);
 }
 
 function populateCategoryDropdowns(categories) {
@@ -326,7 +320,7 @@ async function fetchExpenses() {
         if (sort_by) params.append('sort_by', sort_by);
         if (order) params.append('order', order);
 
-        const response = await fetch(`/api/expenses?${params.toString()}`);
+        const response = await fetch(`${API_BASE_URL}/expenses?${params.toString()}`);
         const data = await response.json();
 
         if (data.status === 'success') {
@@ -345,7 +339,7 @@ async function fetchExpenses() {
 
 async function fetchStats() {
     try {
-        const response = await fetch('/api/expenses/stats');
+        const response = await fetch(`${API_BASE_URL}/expenses/stats`);
         const data = await response.json();
         if (data.status === 'success') {
             state.stats = data.stats;
@@ -400,7 +394,7 @@ async function uploadReceipt(expenseId, file) {
         const formData = new FormData();
         formData.append('receipt', file);
 
-        const response = await fetch(`/api/expenses/${expenseId}/receipt`, {
+        const response = await fetch(`${API_BASE_URL}/expenses/${expenseId}/receipt`, {
             method: 'POST',
             body: formData
         });
@@ -429,7 +423,7 @@ async function uploadReceipt(expenseId, file) {
 async function viewReceipt(expenseId) {
     const receiptWindow = window.open('', '_blank');
     try {
-        const response = await fetch(`/api/expenses/${expenseId}/receipt`);
+        const response = await fetch(`${API_BASE_URL}/expenses/${expenseId}/receipt`);
         const result = await response.json();
 
         if (response.ok && result.status === 'success' && result.url) {
@@ -476,10 +470,10 @@ function formatDate(dateString) {
 function updateMetrics(stats) {
     // Total Spending
     elements.totalSpendingValue.textContent = formatCurrency(stats.total_spending);
-    
+
     // Transactions count
     elements.transactionCountValue.textContent = stats.transaction_count.toLocaleString();
-    
+
     // Highest Expense
     if (stats.highest_expense) {
         elements.highestExpenseValue.textContent = formatCurrency(stats.highest_expense.amount);
@@ -511,7 +505,7 @@ function getCategoryBadgeClass(category) {
 
 function renderExpensesTable(expenses, totalAmount) {
     elements.expensesTableBody.innerHTML = '';
-    
+
     // Update summary counts
     elements.transactionsFilteredCount.textContent = `${expenses.length} item${expenses.length === 1 ? '' : 's'}`;
     elements.filteredTotalAmount.textContent = formatCurrency(totalAmount);
@@ -546,7 +540,7 @@ function renderExpensesTable(expenses, totalAmount) {
 
         // Only expenses that have a receipt get the paperclip button
         const receiptButton = exp.receipt_key
-            ? `<button class="action-btn action-btn-receipt" title="View receipt" aria-label="View receipt" onclick="viewReceipt(${exp.id})">
+            ? `<button class="action-btn action-btn-receipt" title="View receipt" aria-label="View receipt" onclick="viewReceipt('${exp.id}')">
                         <i data-lucide="paperclip"></i>
                     </button>`
             : '';
@@ -569,10 +563,10 @@ function renderExpensesTable(expenses, totalAmount) {
             <td class="cell-actions text-center">
                 <div class="table-actions-cell">
                     ${receiptButton}
-                    <button class="action-btn action-btn-edit" title="Edit expense" onclick="openEditModal(${exp.id})">
+                    <button class="action-btn action-btn-edit" title="Edit expense" onclick="openEditModal('${exp.id}')">
                         <i data-lucide="edit-2"></i>
                     </button>
-                    <button class="action-btn action-btn-delete" title="Delete expense" onclick="openDeleteModal(${exp.id})">
+                    <button class="action-btn action-btn-delete" title="Delete expense" onclick="openDeleteModal('${exp.id}')">
                         <i data-lucide="trash-2"></i>
                     </button>
                 </div>
@@ -827,7 +821,7 @@ async function handleAddExpenseSubmit(e) {
     elements.saveAddExpenseBtn.disabled = true;
 
     try {
-        const response = await fetch('/api/expenses', {
+        const response = await fetch(`${API_BASE_URL}/expenses`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ title, amount, category, date, notes })
@@ -869,7 +863,7 @@ async function openEditModal(id) {
     clearFormErrors(elements.editExpenseForm);
 
     try {
-        const response = await fetch(`/api/expenses/${id}`);
+        const response = await fetch(`${API_BASE_URL}/expenses/${id}`);
         const result = await response.json();
 
         if (result.status === 'success' && result.expense) {
@@ -946,7 +940,7 @@ async function handleEditExpenseSubmit(e) {
     elements.saveEditExpenseBtn.disabled = true;
 
     try {
-        const response = await fetch(`/api/expenses/${id}`, {
+        const response = await fetch(`${API_BASE_URL}/expenses/${id}`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ title, amount, category, date, notes })
@@ -1005,7 +999,7 @@ async function handleConfirmDelete() {
     const title = state.deleteTarget.title;
 
     try {
-        const response = await fetch(`/api/expenses/${id}`, {
+        const response = await fetch(`${API_BASE_URL}/expenses/${id}`, {
             method: 'DELETE'
         });
         const result = await response.json();
@@ -1127,7 +1121,7 @@ function exportExpensesToCSV() {
         `"${e.created_at || ''}"`
     ]);
 
-    const csvContent = 'data:text/csv;charset=utf-8,' 
+    const csvContent = 'data:text/csv;charset=utf-8,'
         + [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
 
     const encodedUri = encodeURI(csvContent);
