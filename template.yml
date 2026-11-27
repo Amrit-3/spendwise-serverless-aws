@@ -1,0 +1,340 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: SpendWise Serverless Expense Tracker (SAM template)
+
+Parameters:
+  EnvName:
+    Type: String
+    Default: sam
+    Description: Environment prefix so SAM resources do not collide with manual ones
+  CorsAllowOrigin:
+    Type: String
+    Default: "*"
+    Description: Allowed CORS origin for API Gateway and S3 receipts
+
+Globals:
+  Function:
+    CodeUri: backend/
+    Runtime: python3.12
+    Architectures:
+      - arm64
+    Timeout: 10
+    MemorySize: 128
+    Environment:
+      Variables:
+        TABLE_NAME: !Ref ExpensesTable
+
+Resources:
+  # =========================================================================
+  # DynamoDB Table
+  # =========================================================================
+  ExpensesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "spendwise-${EnvName}-expenses"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: userId
+          AttributeType: S
+        - AttributeName: expenseId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: userId
+          KeyType: HASH
+        - AttributeName: expenseId
+          KeyType: RANGE
+
+  # =========================================================================
+  # S3 Buckets (Private + Encrypted)
+  # =========================================================================
+  ReceiptsBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "spendwise-${EnvName}-receipts-${AWS::AccountId}"
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      CorsConfiguration:
+        CorsRules:
+          - AllowedHeaders: ["*"]
+            AllowedMethods: [GET, PUT, POST, HEAD]
+            AllowedOrigins: [!Ref CorsAllowOrigin]
+            ExposedHeaders: [ETag]
+            MaxAge: 3000
+
+  FrontendBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "spendwise-${EnvName}-frontend-${AWS::AccountId}"
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+
+  # =========================================================================
+  # Amazon Cognito (User Pool + Public SPA App Client)
+  # =========================================================================
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: !Sub "spendwise-${EnvName}-users"
+      UsernameAttributes:
+        - email
+      AutoVerifiedAttributes:
+        - email
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 8
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: false
+
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: !Sub "spendwise-${EnvName}-web"
+      UserPoolId: !Ref UserPool
+      GenerateSecret: false
+      ExplicitAuthFlows:
+        - ALLOW_USER_PASSWORD_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+
+  # =========================================================================
+  # API Gateway HTTP API + JWT Authorizer
+  # =========================================================================
+  SpendWiseApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: $default
+      CorsConfiguration:
+        AllowOrigins:
+          - !Ref CorsAllowOrigin
+        AllowHeaders:
+          - content-type
+          - authorization
+        AllowMethods:
+          - GET
+          - POST
+          - PUT
+          - DELETE
+          - OPTIONS
+      Auth:
+        DefaultAuthorizer: CognitoJwtAuthorizer
+        Authorizers:
+          CognitoJwtAuthorizer:
+            IdentitySource: $request.header.Authorization
+            JwtConfiguration:
+              issuer: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPool}"
+              audience:
+                - !Ref UserPoolClient
+
+  # =========================================================================
+  # Lambda Functions (Least-Privilege IAM Policies)
+  # =========================================================================
+  CreateExpenseFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "spendwise-${EnvName}-create-expense"
+      Handler: functions.create_expense.lambda_handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ExpensesTable
+      Events:
+        CreateExpense:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SpendWiseApi
+            Path: /expenses
+            Method: POST
+
+  GetExpensesFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "spendwise-${EnvName}-get-expenses"
+      Handler: functions.get_expenses.lambda_handler
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref ExpensesTable
+      Events:
+        GetExpenses:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SpendWiseApi
+            Path: /expenses
+            Method: GET
+
+  GetExpenseFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "spendwise-${EnvName}-get-expense"
+      Handler: functions.get_expense.lambda_handler
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref ExpensesTable
+      Events:
+        GetExpense:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SpendWiseApi
+            Path: /expenses/{id}
+            Method: GET
+
+  UpdateExpenseFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "spendwise-${EnvName}-update-expense"
+      Handler: functions.update_expense.lambda_handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ExpensesTable
+      Events:
+        UpdateExpense:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SpendWiseApi
+            Path: /expenses/{id}
+            Method: PUT
+
+  DeleteExpenseFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "spendwise-${EnvName}-delete-expense"
+      Handler: functions.delete_expense.lambda_handler
+      Environment:
+        Variables:
+          RECEIPT_BUCKET: !Ref ReceiptsBucket
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ExpensesTable
+        - S3CrudPolicy:
+            BucketName: !Ref ReceiptsBucket
+      Events:
+        DeleteExpense:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SpendWiseApi
+            Path: /expenses/{id}
+            Method: DELETE
+
+  GetStatsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "spendwise-${EnvName}-get-stats"
+      Handler: functions.get_stats.lambda_handler
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref ExpensesTable
+      Events:
+        GetStats:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SpendWiseApi
+            Path: /expenses/stats
+            Method: GET
+
+  ReceiptUploadUrlFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "spendwise-${EnvName}-receipt-upload-url"
+      Handler: functions.receipt_upload_url.lambda_handler
+      Environment:
+        Variables:
+          RECEIPT_BUCKET: !Ref ReceiptsBucket
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref ExpensesTable
+        - S3WritePolicy:
+            BucketName: !Ref ReceiptsBucket
+      Events:
+        ReceiptUploadUrl:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SpendWiseApi
+            Path: /expenses/{id}/receipt
+            Method: POST
+
+  ReceiptFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "spendwise-${EnvName}-receipt"
+      Handler: functions.receipt.lambda_handler
+      Environment:
+        Variables:
+          RECEIPT_BUCKET: !Ref ReceiptsBucket
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ExpensesTable
+        - S3CrudPolicy:
+            BucketName: !Ref ReceiptsBucket
+      Events:
+        GetReceipt:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SpendWiseApi
+            Path: /expenses/{id}/receipt
+            Method: GET
+        PutReceipt:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SpendWiseApi
+            Path: /expenses/{id}/receipt
+            Method: PUT
+        DeleteReceipt:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SpendWiseApi
+            Path: /expenses/{id}/receipt
+            Method: DELETE
+
+  # =========================================================================
+  # Monitoring (SNS Topic + CloudWatch Alarm)
+  # =========================================================================
+  AlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub "spendwise-${EnvName}-alerts"
+
+  CreateExpenseErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "spendwise-${EnvName}-lambda-errors"
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref CreateExpenseFunction
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlertsTopic
+
+Outputs:
+  ApiUrl:
+    Description: SAM-deployed HTTP API endpoint URL
+    Value: !Sub "https://${SpendWiseApi}.execute-api.${AWS::Region}.amazonaws.com"
+  TableName:
+    Value: !Ref ExpensesTable
+  ReceiptsBucketName:
+    Value: !Ref ReceiptsBucket
+  FrontendBucketName:
+    Value: !Ref FrontendBucket
+  UserPoolId:
+    Value: !Ref UserPool
+  UserPoolClientId:
+    Value: !Ref UserPoolClient
