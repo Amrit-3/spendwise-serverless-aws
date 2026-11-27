@@ -6,6 +6,8 @@ This is **Project 2** of my cloud portfolio. Project 1 (Flask + PostgreSQL on a 
 
 **Region:** `ap-south-1` (Mumbai)
 
+**Live URL:** https://dgkz6jl1h1kqh.cloudfront.net
+
 ![Architecture](docs/architecture.svg)
 
 <details>
@@ -95,7 +97,7 @@ The browser loads static files from a private S3 bucket (fronted by CloudFront w
 | Amazon API Gateway (HTTP API) | REST routes, CORS, Cognito JWT authorizer |
 | Amazon DynamoDB | `SpendWiseExpenses` table, on-demand (`PAY_PER_REQUEST`) |
 | Amazon S3 | Private frontend bucket (`spendwise-frontend-132435`) and private receipts bucket (`spendwise-receipts-12345`), both SSE-S3 encrypted with Block Public Access on |
-| Amazon CloudFront | HTTPS delivery of the frontend using Origin Access Control *(pending AWS new-account CloudFront verification; tested locally on `localhost:8080` meanwhile)* |
+| Amazon CloudFront | HTTPS delivery of the frontend using Origin Access Control (`E3QX4TGXNU2MGK`, live at `https://dgkz6jl1h1kqh.cloudfront.net`) |
 | Amazon Cognito | User pool for registration and login, JWT issuing |
 | AWS IAM | Least-privilege Lambda roles, GitHub OIDC role |
 | Amazon CloudWatch | 7-day Lambda logs, metrics and alarms |
@@ -104,6 +106,8 @@ The browser loads static files from a private S3 bucket (fronted by CloudFront w
 | AWS SAM | Infrastructure as Code in `template.yml` |
 
 Region: `ap-south-1` (Mumbai).
+
+**Live URL:** https://dgkz6jl1h1kqh.cloudfront.net
 
 ## Project structure
 
@@ -206,12 +210,12 @@ The S3 client is created with the regional endpoint and Signature Version 4, whi
 ## Security
 
 - Both S3 buckets block all public access and use SSE-S3 (`AES256`) encryption.
-- The frontend bucket is designed to be readable only by CloudFront through Origin Access Control.
+- The frontend bucket is readable only by CloudFront through Origin Access Control.
 - Receipts are reachable only through presigned URLs scoped to the user's own key prefix.
 - Separate inline policies grant Lambdas only what they need: DynamoDB `GetItem`, `PutItem`, `Query`, `UpdateItem`, `DeleteItem` on the one table, and S3 `PutObject`, `GetObject`, `DeleteObject` on the receipts bucket.
 - No AWS credentials are stored in code. A secret scan (`grep` for access key patterns) over `backend/` and `frontend/` came back clean.
 - GitHub Actions deploys with OIDC and temporary credentials, so no long-lived keys exist in GitHub secrets.
-- CORS currently allows `*`. Once CloudFront is active, restrict it to the CloudFront domain.
+- API Gateway and S3 receipt CORS are restricted to `https://dgkz6jl1h1kqh.cloudfront.net`.
 
 ## Monitoring and alerts
 
