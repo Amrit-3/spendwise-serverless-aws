@@ -12,14 +12,17 @@ def get_table():
 
 
 def get_user_id(event):
-    """Phase 7 supplies the Cognito 'sub' claim. Until then, use a fixed user."""
+    """Extract authenticated Cognito user ID ('sub' claim) from API Gateway JWT."""
     claims = (
         event.get("requestContext", {})
         .get("authorizer", {})
         .get("jwt", {})
         .get("claims", {})
     )
-    return claims.get("sub", "demo-user")
+    sub = claims.get("sub")
+    if not sub:
+        raise PermissionError("Missing authenticated user claim.")
+    return sub
 
 
 def to_api(item):

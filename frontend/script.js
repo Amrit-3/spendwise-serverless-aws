@@ -128,7 +128,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     setupEventListeners();
     await fetchCategories();
     setDefaultFormDate();
-    await loadDashboardData();
+    await initAuth();
     refreshIcons();
 });
 
@@ -315,7 +315,7 @@ async function fetchExpenses() {
         if (sort_by) params.append('sort_by', sort_by);
         if (order) params.append('order', order);
 
-        const response = await fetch(`${API_BASE_URL}/expenses?${params.toString()}`);
+        const response = await authFetch(`${API_BASE_URL}/expenses?${params.toString()}`);
         const data = await response.json();
 
         if (data.status === 'success') {
@@ -334,7 +334,7 @@ async function fetchExpenses() {
 
 async function fetchStats() {
     try {
-        const response = await fetch(`${API_BASE_URL}/expenses/stats`);
+        const response = await authFetch(`${API_BASE_URL}/expenses/stats`);
         const data = await response.json();
         if (data.status === 'success') {
             state.stats = data.stats;
@@ -378,7 +378,7 @@ function getValidReceiptFile(inputEl, fieldPrefix) {
 async function uploadReceipt(expenseId, file) {
     try {
         // 1. Ask Lambda for a presigned S3 upload URL
-        const presignRes = await fetch(`${API_BASE_URL}/expenses/${expenseId}/receipt`, {
+        const presignRes = await authFetch(`${API_BASE_URL}/expenses/${expenseId}/receipt`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -405,7 +405,7 @@ async function uploadReceipt(expenseId, file) {
         }
 
         // 3. Save receipt_key in DynamoDB (and delete any old receipt)
-        const saveRes = await fetch(`${API_BASE_URL}/expenses/${expenseId}/receipt`, {
+        const saveRes = await authFetch(`${API_BASE_URL}/expenses/${expenseId}/receipt`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ receipt_key: presign.key })
@@ -424,7 +424,7 @@ async function uploadReceipt(expenseId, file) {
 async function viewReceipt(expenseId) {
     const receiptWindow = window.open('', '_blank');
     try {
-        const response = await fetch(`${API_BASE_URL}/expenses/${expenseId}/receipt`);
+        const response = await authFetch(`${API_BASE_URL}/expenses/${expenseId}/receipt`);
         const result = await response.json();
 
         if (response.ok && result.status === 'success' && result.url) {
@@ -450,7 +450,7 @@ async function handleRemoveReceipt() {
     if (!id) return;
     elements.removeReceiptBtn.disabled = true;
     try {
-        const res = await fetch(`${API_BASE_URL}/expenses/${id}/receipt`, {
+        const res = await authFetch(`${API_BASE_URL}/expenses/${id}/receipt`, {
             method: 'DELETE'
         });
         const result = await res.json();
@@ -782,6 +782,7 @@ function renderMonthlyChart(monthlyData) {
 // ==========================================================================
 
 function openAddModal() {
+    if (document.getElementById('dashboardMain').classList.contains('hidden')) return;
     closeAllModals();
     clearFormErrors(elements.addExpenseForm);
     elements.addExpenseForm.reset();
@@ -835,7 +836,7 @@ async function handleAddExpenseSubmit(e) {
     elements.saveAddExpenseBtn.disabled = true;
 
     try {
-        const response = await fetch(`${API_BASE_URL}/expenses`, {
+        const response = await authFetch(`${API_BASE_URL}/expenses`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ title, amount, category, date, notes })
@@ -875,7 +876,7 @@ async function openEditModal(id) {
     clearFormErrors(elements.editExpenseForm);
 
     try {
-        const response = await fetch(`${API_BASE_URL}/expenses/${id}`);
+        const response = await authFetch(`${API_BASE_URL}/expenses/${id}`);
         const result = await response.json();
 
         if (result.status === 'success' && result.expense) {
@@ -952,7 +953,7 @@ async function handleEditExpenseSubmit(e) {
     elements.saveEditExpenseBtn.disabled = true;
 
     try {
-        const response = await fetch(`${API_BASE_URL}/expenses/${id}`, {
+        const response = await authFetch(`${API_BASE_URL}/expenses/${id}`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ title, amount, category, date, notes })
@@ -1010,7 +1011,7 @@ async function handleConfirmDelete() {
     const title = state.deleteTarget.title;
 
     try {
-        const response = await fetch(`${API_BASE_URL}/expenses/${id}`, {
+        const response = await authFetch(`${API_BASE_URL}/expenses/${id}`, {
             method: 'DELETE'
         });
         const result = await response.json();
@@ -1042,6 +1043,11 @@ window.closeEditModal = closeEditModal;
 window.openDeleteModal = openDeleteModal;
 window.closeDeleteModal = closeDeleteModal;
 window.viewReceipt = viewReceipt;
+window.loadDashboardData = loadDashboardData;
+window.showToast = showToast;
+window.refreshIcons = refreshIcons;
+window.state = state;
+
 
 // Form Validation Helpers
 function setFieldError(fieldPrefix, message) {

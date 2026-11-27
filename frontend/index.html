@@ -5,24 +5,24 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>SpendWise — Personal Expense Tracker</title>
     <meta name="description" content="Track your daily expenses, visualize monthly spending trends, and manage your budget with ease.">
-    
+
     <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
-    
+
     <!-- Lucide Icons -->
     <script src="https://unpkg.com/lucide@latest"></script>
 
     <!-- Chart.js -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-    
+
     <!-- Custom CSS -->
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
     <div class="app-container">
-        <!-- Sidebar / Navigation Header -->
+        <!-- Navigation Header -->
         <header class="app-header">
             <div class="header-inner">
                 <div class="brand-section">
@@ -42,14 +42,23 @@
                         <i data-lucide="moon" id="themeIconDark" class="theme-icon hidden"></i>
                     </button>
 
+                    <!-- User Menu (shown when signed in) -->
+                    <div id="userMenu" class="user-menu hidden">
+                        <span id="userEmailPill" class="user-email-pill truncate"></span>
+                        <button id="logoutBtn" class="btn-ghost" title="Sign out">
+                            <i data-lucide="log-out"></i>
+                            <span>Sign Out</span>
+                        </button>
+                    </div>
+
                     <!-- Export CSV Button -->
-                    <button id="exportCsvBtn" class="btn-secondary" title="Export transactions to CSV">
+                    <button id="exportCsvBtn" class="btn-secondary hidden" title="Export transactions to CSV">
                         <i data-lucide="download" class="btn-icon-svg"></i>
                         <span class="btn-label">Export CSV</span>
                     </button>
 
                     <!-- Add Expense CTA -->
-                    <button id="openAddModalBtn" class="btn-primary" title="Add a new expense">
+                    <button id="openAddModalBtn" class="btn-primary hidden" title="Add a new expense">
                         <i data-lucide="plus-circle" class="btn-icon-svg"></i>
                         <span>Add Expense</span>
                     </button>
@@ -57,8 +66,61 @@
             </div>
         </header>
 
+        <!-- Authentication View (shown when signed out) -->
+        <section id="authSection" class="auth-section">
+            <div class="auth-card">
+                <div class="auth-header">
+                    <h2 id="authTitle">Welcome to SpendWise</h2>
+                    <p id="authSubtitle">Sign in to manage your personal expenses</p>
+                </div>
+
+                <div class="auth-tabs" id="authTabs">
+                    <button type="button" class="auth-tab active" id="tabLogin">Sign In</button>
+                    <button type="button" class="auth-tab" id="tabSignup">Create Account</button>
+                </div>
+
+                <div id="authErrorBox" class="auth-error hidden"></div>
+
+                <!-- Sign In Form -->
+                <form id="loginForm" novalidate>
+                    <div class="form-group">
+                        <label for="loginEmail" class="form-label">Email</label>
+                        <input type="email" id="loginEmail" class="form-input" placeholder="you@example.com" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="loginPassword" class="form-label">Password</label>
+                        <input type="password" id="loginPassword" class="form-input" placeholder="Your password" required>
+                    </div>
+                    <button type="submit" id="loginSubmitBtn" class="btn-primary auth-submit-btn">Sign In</button>
+                </form>
+
+                <!-- Sign Up Form -->
+                <form id="signupForm" class="hidden" novalidate>
+                    <div class="form-group">
+                        <label for="signupEmail" class="form-label">Email</label>
+                        <input type="email" id="signupEmail" class="form-input" placeholder="you@example.com" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="signupPassword" class="form-label">Password</label>
+                        <input type="password" id="signupPassword" class="form-input" placeholder="Min 8 chars, upper, lower, number, symbol" required>
+                    </div>
+                    <button type="submit" id="signupSubmitBtn" class="btn-primary auth-submit-btn">Create Account</button>
+                </form>
+
+                <!-- Email Verification Form -->
+                <form id="confirmForm" class="hidden" novalidate>
+                    <div class="form-group">
+                        <label for="confirmCode" class="form-label">Verification Code (check your email)</label>
+                        <input type="text" id="confirmCode" class="form-input" placeholder="6-digit code" required>
+                    </div>
+                    <button type="submit" id="confirmSubmitBtn" class="btn-primary auth-submit-btn">Verify Email</button>
+                    <button type="button" id="resendCodeBtn" class="btn-text-action" style="margin-top:0.75rem;">Resend verification code</button>
+                </form>
+            </div>
+        </section>
+
         <!-- Main Dashboard Content -->
-        <main class="dashboard-main">
+        <main class="dashboard-main hidden" id="dashboardMain">
             <!-- Metrics Overview Cards -->
             <section class="metrics-grid" aria-label="Key Spending Metrics">
                 <div class="metric-card metric-primary">
@@ -124,7 +186,6 @@
 
             <!-- Charts Analytics Section -->
             <section class="charts-grid" aria-label="Expense Analytics Visualizations">
-                <!-- Category Breakdown Chart Card -->
                 <div class="chart-card">
                     <div class="chart-card-header">
                         <div class="chart-title-wrap">
@@ -144,7 +205,6 @@
                     </div>
                 </div>
 
-                <!-- Monthly Spending Trend Chart Card -->
                 <div class="chart-card">
                     <div class="chart-card-header">
                         <div class="chart-title-wrap">
@@ -170,9 +230,9 @@
                 <div class="controls-card">
                     <div class="search-input-wrapper">
                         <i data-lucide="search" class="search-icon"></i>
-                        <input 
-                            type="text" 
-                            id="searchInput" 
+                        <input
+                            type="text"
+                            id="searchInput"
                             placeholder="Search expenses by title or notes..."
                             aria-label="Search expenses"
                             autocomplete="off"
@@ -183,7 +243,6 @@
                     </div>
 
                     <div class="filter-controls-group">
-                        <!-- Category Filter Dropdown -->
                         <div class="custom-select-wrap">
                             <i data-lucide="tag" class="select-icon"></i>
                             <select id="categoryFilter" aria-label="Filter by Category">
@@ -191,7 +250,6 @@
                             </select>
                         </div>
 
-                        <!-- Sort Dropdown -->
                         <div class="custom-select-wrap">
                             <i data-lucide="arrow-up-down" class="select-icon"></i>
                             <select id="sortFilter" aria-label="Sort Expenses">
@@ -203,7 +261,6 @@
                             </select>
                         </div>
 
-                        <!-- Reset Filters Button -->
                         <button id="resetFiltersBtn" class="btn-ghost" title="Reset all search and filters">
                             <i data-lucide="rotate-ccw"></i>
                             <span>Reset</span>
@@ -215,7 +272,6 @@
             <!-- Expenses List / Table Section -->
             <section class="expenses-section" aria-label="Expense Transactions List">
                 <div class="table-card">
-                    <!-- Table Header Controls / Summary -->
                     <div class="table-header-row">
                         <div class="table-title-wrap">
                             <h3 class="table-title">Transactions</h3>
@@ -227,13 +283,11 @@
                         </div>
                     </div>
 
-                    <!-- Loading State -->
                     <div id="tableLoadingState" class="loading-state hidden">
                         <div class="spinner"></div>
                         <p>Loading your expenses...</p>
                     </div>
 
-                    <!-- Empty State (No expenses at all) -->
                     <div id="tableEmptyState" class="empty-state hidden">
                         <div class="empty-icon-wrap">
                             <i data-lucide="inbox"></i>
@@ -246,7 +300,6 @@
                         </button>
                     </div>
 
-                    <!-- No Results State (Search/Filter found 0) -->
                     <div id="tableNoResultsState" class="empty-state hidden">
                         <div class="empty-icon-wrap">
                             <i data-lucide="filter-x"></i>
@@ -259,7 +312,6 @@
                         </button>
                     </div>
 
-                    <!-- Responsive Table Container -->
                     <div class="table-responsive" id="tableContainer">
                         <table class="expenses-table" id="expensesTable">
                             <thead>
@@ -271,9 +323,7 @@
                                     <th scope="col" class="th-actions text-center">Actions</th>
                                 </tr>
                             </thead>
-                            <tbody id="expensesTableBody">
-                                <!-- Dynamic rows inserted by script.js -->
-                            </tbody>
+                            <tbody id="expensesTableBody"></tbody>
                         </table>
                     </div>
                 </div>
@@ -300,53 +350,32 @@
                     <i data-lucide="x"></i>
                 </button>
             </div>
-            
+
             <form id="addExpenseForm" novalidate>
                 <div class="modal-body">
-                    <!-- Title Input -->
                     <div class="form-group">
                         <label for="addTitle" class="form-label">
                             Expense Title <span class="required">*</span>
                         </label>
                         <div class="input-with-icon">
                             <i data-lucide="file-text" class="input-icon"></i>
-                            <input 
-                                type="text" 
-                                id="addTitle" 
-                                name="title" 
-                                class="form-input" 
-                                placeholder="e.g., Grocery at Trader Joe's"
-                                required 
-                                maxlength="150"
-                            >
+                            <input type="text" id="addTitle" name="title" class="form-input" placeholder="e.g., Grocery at Trader Joe's" required maxlength="150">
                         </div>
                         <span class="field-error" id="addTitleError"></span>
                     </div>
 
-                    <!-- Amount & Category Row -->
                     <div class="form-row">
-                        <!-- Amount -->
                         <div class="form-group flex-1">
                             <label for="addAmount" class="form-label">
                                 Amount ($) <span class="required">*</span>
                             </label>
                             <div class="input-with-icon">
                                 <span class="input-prefix">$</span>
-                                <input 
-                                    type="number" 
-                                    id="addAmount" 
-                                    name="amount" 
-                                    class="form-input has-prefix" 
-                                    placeholder="0.00" 
-                                    step="0.01" 
-                                    min="0.01" 
-                                    required
-                                >
+                                <input type="number" id="addAmount" name="amount" class="form-input has-prefix" placeholder="0.00" step="0.01" min="0.01" required>
                             </div>
                             <span class="field-error" id="addAmountError"></span>
                         </div>
 
-                        <!-- Category -->
                         <div class="form-group flex-1">
                             <label for="addCategory" class="form-label">
                                 Category <span class="required">*</span>
@@ -361,7 +390,6 @@
                         </div>
                     </div>
 
-                    <!-- Date Row with Quick Today Button -->
                     <div class="form-group">
                         <div class="label-row">
                             <label for="addDate" class="form-label">
@@ -371,46 +399,26 @@
                         </div>
                         <div class="input-with-icon">
                             <i data-lucide="calendar" class="input-icon"></i>
-                            <input 
-                                type="date" 
-                                id="addDate" 
-                                name="date" 
-                                class="form-input" 
-                                required
-                            >
+                            <input type="date" id="addDate" name="date" class="form-input" required>
                         </div>
                         <span class="field-error" id="addDateError"></span>
                     </div>
 
-                    <!-- Notes Input -->
                     <div class="form-group">
                         <label for="addNotes" class="form-label">
                             Notes / Memo <span class="optional">(Optional)</span>
                         </label>
-                        <textarea 
-                            id="addNotes" 
-                            name="notes" 
-                            class="form-textarea" 
-                            rows="3" 
-                            placeholder="Add payment method, store name, or description..."
-                            maxlength="1000"
-                        ></textarea>
+                        <textarea id="addNotes" name="notes" class="form-textarea" rows="3" placeholder="Add payment method, store name, or description..." maxlength="1000"></textarea>
                         <span class="field-error" id="addNotesError"></span>
                     </div>
-                                        <!-- Receipt Upload (Optional) -->
+
                     <div class="form-group">
                         <label for="addReceipt" class="form-label">
                             Receipt <span class="optional">(Optional · JPG, PNG or PDF, max 5 MB)</span>
                         </label>
                         <div class="input-with-icon">
                             <i data-lucide="paperclip" class="input-icon"></i>
-                            <input
-                                type="file"
-                                id="addReceipt"
-                                name="receipt"
-                                class="form-input"
-                                accept="image/jpeg,image/png,application/pdf"
-                            >
+                            <input type="file" id="addReceipt" name="receipt" class="form-input" accept="image/jpeg,image/png,application/pdf">
                         </div>
                         <span class="field-error" id="addReceiptError"></span>
                     </div>
@@ -441,112 +449,72 @@
                     <i data-lucide="x"></i>
                 </button>
             </div>
-            
+
             <form id="editExpenseForm" novalidate>
                 <input type="hidden" id="editExpenseId" name="id">
 
                 <div class="modal-body">
-                    <!-- Title Input -->
                     <div class="form-group">
                         <label for="editTitle" class="form-label">
                             Expense Title <span class="required">*</span>
                         </label>
                         <div class="input-with-icon">
                             <i data-lucide="file-text" class="input-icon"></i>
-                            <input 
-                                type="text" 
-                                id="editTitle" 
-                                name="title" 
-                                class="form-input" 
-                                required 
-                                maxlength="150"
-                            >
+                            <input type="text" id="editTitle" name="title" class="form-input" required maxlength="150">
                         </div>
                         <span class="field-error" id="editTitleError"></span>
                     </div>
 
-                    <!-- Amount & Category Row -->
                     <div class="form-row">
-                        <!-- Amount -->
                         <div class="form-group flex-1">
                             <label for="editAmount" class="form-label">
                                 Amount ($) <span class="required">*</span>
                             </label>
                             <div class="input-with-icon">
                                 <span class="input-prefix">$</span>
-                                <input 
-                                    type="number" 
-                                    id="editAmount" 
-                                    name="amount" 
-                                    class="form-input has-prefix" 
-                                    step="0.01" 
-                                    min="0.01" 
-                                    required
-                                >
+                                <input type="number" id="editAmount" name="amount" class="form-input has-prefix" step="0.01" min="0.01" required>
                             </div>
                             <span class="field-error" id="editAmountError"></span>
                         </div>
 
-                        <!-- Category -->
                         <div class="form-group flex-1">
                             <label for="editCategory" class="form-label">
                                 Category <span class="required">*</span>
                             </label>
                             <div class="input-with-icon">
                                 <i data-lucide="folder" class="input-icon"></i>
-                                <select id="editCategory" name="category" class="form-input" required>
-                                </select>
+                                <select id="editCategory" name="category" class="form-input" required></select>
                             </div>
                             <span class="field-error" id="editCategoryError"></span>
                         </div>
                     </div>
 
-                    <!-- Date Row -->
                     <div class="form-group">
                         <label for="editDate" class="form-label">
                             Date <span class="required">*</span>
                         </label>
                         <div class="input-with-icon">
                             <i data-lucide="calendar" class="input-icon"></i>
-                            <input 
-                                type="date" 
-                                id="editDate" 
-                                name="date" 
-                                class="form-input" 
-                                required
-                            >
+                            <input type="date" id="editDate" name="date" class="form-input" required>
                         </div>
                         <span class="field-error" id="editDateError"></span>
                     </div>
 
-                    <!-- Notes Input -->
                     <div class="form-group">
                         <label for="editNotes" class="form-label">
                             Notes / Memo <span class="optional">(Optional)</span>
                         </label>
-                        <textarea 
-                            id="editNotes" 
-                            name="notes" 
-                            class="form-textarea" 
-                            rows="3" 
-                            maxlength="1000"
-                        ></textarea>
+                        <textarea id="editNotes" name="notes" class="form-textarea" rows="3" maxlength="1000"></textarea>
                         <span class="field-error" id="editNotesError"></span>
                     </div>
-                                        <!-- Receipt Upload (Optional) -->
+
                     <div class="form-group">
                         <label for="editReceipt" class="form-label">
                             Receipt <span class="optional">(Optional · JPG, PNG or PDF, max 5 MB)</span>
                         </label>
                         <div class="input-with-icon">
                             <i data-lucide="paperclip" class="input-icon"></i>
-                            <input
-                                type="file"
-                                id="editReceipt"
-                                name="receipt"
-                                class="form-input"
-                                accept="image/jpeg,image/png,application/pdf"
-                            >
+                            <input type="file" id="editReceipt" name="receipt" class="form-input" accept="image/jpeg,image/png,application/pdf">
                         </div>
                         <span class="text-muted" id="editReceiptHint" style="display:block;margin-top:6px;font-size:0.8rem;"></span>
                         <button type="button" id="removeReceiptBtn" class="btn-text-action hidden" style="margin-top:6px;color:#ef4444;">Remove current receipt</button>
@@ -579,12 +547,12 @@
                     <i data-lucide="x"></i>
                 </button>
             </div>
-            
+
             <div class="modal-body">
                 <p class="delete-warning-text">
                     Are you sure you want to permanently delete this expense? This action cannot be undone.
                 </p>
-                
+
                 <div class="delete-preview-card" id="deleteExpensePreview">
                     <div class="delete-preview-title" id="deletePreviewTitle">Expense Title</div>
                     <div class="delete-preview-details">
@@ -610,6 +578,7 @@
 
     <!-- App JavaScript -->
     <script src="config.js"></script>
+    <script src="auth.js"></script>
     <script src="script.js"></script>
 </body>
 </html>
