@@ -23,7 +23,7 @@ const state = {
     isLoading: false
 };
 
-// Receipt upload rules
+// Receipt upload rules (must match the backend)
 const RECEIPT_MAX_BYTES = 5 * 1024 * 1024; // 5 MB
 const RECEIPT_ALLOWED_TYPES = ['image/jpeg', 'image/png', 'application/pdf'];
 
@@ -104,6 +104,7 @@ const elements = {
     editNotes: document.getElementById('editNotes'),
     editReceipt: document.getElementById('editReceipt'),
     editReceiptHint: document.getElementById('editReceiptHint'),
+    removeReceiptBtn: document.getElementById('removeReceiptBtn'),
     saveEditExpenseBtn: document.getElementById('saveEditExpenseBtn'),
 
     deleteConfirmModal: document.getElementById('deleteConfirmModal'),
@@ -158,7 +159,6 @@ function setTheme(theme) {
         elements.themeIconDark.classList.remove('hidden');
     }
 
-    // Re-render charts with updated theme colors if already initialized
     if (state.stats) {
         renderCharts(state.stats);
     }
@@ -186,6 +186,7 @@ function setupEventListeners() {
 
     // Edit Modal Actions
     elements.editExpenseForm.addEventListener('submit', handleEditExpenseSubmit);
+    elements.removeReceiptBtn.addEventListener('click', handleRemoveReceipt);
 
     // Delete Modal Actions
     elements.confirmDeleteBtn.addEventListener('click', handleConfirmDelete);
@@ -274,26 +275,21 @@ async function fetchCategories() {
 }
 
 function populateCategoryDropdowns(categories) {
-    // Filter dropdown
     elements.categoryFilter.innerHTML = '<option value="All">All Categories</option>';
-    // Modal dropdowns
     elements.addCategory.innerHTML = '<option value="" disabled selected>Select category</option>';
     elements.editCategory.innerHTML = '<option value="" disabled selected>Select category</option>';
 
     categories.forEach(cat => {
-        // Filter options
         const filterOpt = document.createElement('option');
         filterOpt.value = cat;
         filterOpt.textContent = cat;
         elements.categoryFilter.appendChild(filterOpt);
 
-        // Add modal options
         const addOpt = document.createElement('option');
         addOpt.value = cat;
         addOpt.textContent = cat;
         elements.addCategory.appendChild(addOpt);
 
-        // Edit modal options
         const editOpt = document.createElement('option');
         editOpt.value = cat;
         editOpt.textContent = cat;
@@ -311,7 +307,6 @@ async function loadDashboardData() {
 async function fetchExpenses() {
     setLoadingState(true);
     try {
-        // Parse sort parameters
         const [sort_by, order] = state.filters.sort.split('-');
 
         const params = new URLSearchParams();
@@ -362,14 +357,9 @@ function setLoadingState(loading) {
 }
 
 // ==========================================================================
-// Receipts (S3): validate, upload and view
+// Receipts (S3 Presigned URLs): validate, upload, view and delete
 // ==========================================================================
 
-/**
- * Check the file chosen in a receipt input.
- * Returns the File (or null if nothing was chosen).
- * Returns false and shows an inline error if the file is not allowed.
- */
 function getValidReceiptFile(inputEl, fieldPrefix) {
     const file = inputEl && inputEl.files && inputEl.files[0];
     if (!file) return null;
@@ -385,41 +375,52 @@ function getValidReceiptFile(inputEl, fieldPrefix) {
     return file;
 }
 
-/**
- * Upload a receipt for an existing expense.
- * Never throws: returns { ok: boolean, message: string }.
- */
 async function uploadReceipt(expenseId, file) {
     try {
-        const formData = new FormData();
-        formData.append('receipt', file);
+        // 1. Ask Lambda for a presigned S3 upload URL
+        const presignRes = await fetch(`${API_BASE_URL}/expenses/${expenseId}/receipt`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                content_type: file.type,
+                file_size: file.size
+            })
+        });
+        const presign = await presignRes.json();
+        if (!presignRes.ok || presign.status !== 'success') {
+            return { ok: false, message: presign.message || 'Could not get upload URL.' };
+        }
 
-        const response = await fetch(`${API_BASE_URL}/expenses/${expenseId}/receipt`, {
+        // 2. Upload the file directly from browser to S3 (file field must be last)
+        const formData = new FormData();
+        Object.entries(presign.fields).forEach(([k, v]) => formData.append(k, v));
+        formData.append('file', file);
+
+        const s3Res = await fetch(presign.upload_url, {
             method: 'POST',
             body: formData
         });
-
-        let result = {};
-        try {
-            result = await response.json();
-        } catch (e) {
-            // Non-JSON reply (for example a proxy error page)
+        if (!s3Res.ok) {
+            return { ok: false, message: 'Direct upload to S3 failed.' };
         }
 
-        if (response.ok && result.status === 'success') {
-            return { ok: true, message: result.message || 'Receipt uploaded.' };
+        // 3. Save receipt_key in DynamoDB (and delete any old receipt)
+        const saveRes = await fetch(`${API_BASE_URL}/expenses/${expenseId}/receipt`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ receipt_key: presign.key })
+        });
+        const saveData = await saveRes.json();
+        if (saveRes.ok && saveData.status === 'success') {
+            return { ok: true, message: saveData.message || 'Receipt uploaded.' };
         }
-        return { ok: false, message: result.message || 'Receipt upload failed.' };
+        return { ok: false, message: saveData.message || 'Could not save receipt.' };
     } catch (err) {
         console.error('Receipt upload failed:', err);
         return { ok: false, message: 'Network error while uploading the receipt.' };
     }
 }
 
-/**
- * Open a receipt in a new tab using a short-lived link from the backend.
- * The blank tab is opened first (inside the click) so browsers don't block it.
- */
 async function viewReceipt(expenseId) {
     const receiptWindow = window.open('', '_blank');
     try {
@@ -441,6 +442,31 @@ async function viewReceipt(expenseId) {
         console.error('Failed to open receipt:', err);
         if (receiptWindow) receiptWindow.close();
         showToast('Error', 'Could not open the receipt.', 'error');
+    }
+}
+
+async function handleRemoveReceipt() {
+    const id = elements.editExpenseId.value;
+    if (!id) return;
+    elements.removeReceiptBtn.disabled = true;
+    try {
+        const res = await fetch(`${API_BASE_URL}/expenses/${id}/receipt`, {
+            method: 'DELETE'
+        });
+        const result = await res.json();
+        if (res.ok && result.status === 'success') {
+            elements.editReceiptHint.textContent = '';
+            elements.removeReceiptBtn.classList.add('hidden');
+            showToast('Receipt Removed', 'Receipt was deleted from S3.', 'info');
+            await loadDashboardData();
+        } else {
+            showToast('Error', result.message || 'Could not delete receipt.', 'error');
+        }
+    } catch (err) {
+        console.error('Failed to delete receipt:', err);
+        showToast('Error', 'Network error while deleting receipt.', 'error');
+    } finally {
+        elements.removeReceiptBtn.disabled = false;
     }
 }
 
@@ -468,13 +494,9 @@ function formatDate(dateString) {
 }
 
 function updateMetrics(stats) {
-    // Total Spending
     elements.totalSpendingValue.textContent = formatCurrency(stats.total_spending);
-
-    // Transactions count
     elements.transactionCountValue.textContent = stats.transaction_count.toLocaleString();
 
-    // Highest Expense
     if (stats.highest_expense) {
         elements.highestExpenseValue.textContent = formatCurrency(stats.highest_expense.amount);
         elements.highestExpenseTitle.textContent = stats.highest_expense.title;
@@ -484,10 +506,8 @@ function updateMetrics(stats) {
         elements.highestExpenseTitle.textContent = 'None recorded';
     }
 
-    // Average Expense
     elements.averageExpenseValue.textContent = formatCurrency(stats.average_expense);
 
-    // Category count badge
     const catCount = stats.category_spending ? stats.category_spending.length : 0;
     elements.categoryCountBadge.textContent = `${catCount} Categor${catCount === 1 ? 'y' : 'ies'}`;
 }
@@ -506,7 +526,6 @@ function getCategoryBadgeClass(category) {
 function renderExpensesTable(expenses, totalAmount) {
     elements.expensesTableBody.innerHTML = '';
 
-    // Update summary counts
     elements.transactionsFilteredCount.textContent = `${expenses.length} item${expenses.length === 1 ? '' : 's'}`;
     elements.filteredTotalAmount.textContent = formatCurrency(totalAmount);
 
@@ -525,7 +544,6 @@ function renderExpensesTable(expenses, totalAmount) {
         return;
     }
 
-    // Has expenses
     elements.tableEmptyState.classList.add('hidden');
     elements.tableNoResultsState.classList.add('hidden');
     elements.tableContainer.classList.remove('hidden');
@@ -538,7 +556,6 @@ function renderExpensesTable(expenses, totalAmount) {
 
         const badgeClass = getCategoryBadgeClass(exp.category);
 
-        // Only expenses that have a receipt get the paperclip button
         const receiptButton = exp.receipt_key
             ? `<button class="action-btn action-btn-receipt" title="View receipt" aria-label="View receipt" onclick="viewReceipt('${exp.id}')">
                         <i data-lucide="paperclip"></i>
@@ -697,7 +714,6 @@ function renderMonthlyChart(monthlyData) {
 
     const ctx = elements.monthlyChartCanvas.getContext('2d');
 
-    // Create sleek purple-indigo gradient
     const gradient = ctx.createLinearGradient(0, 0, 0, 240);
     gradient.addColorStop(0, 'rgba(99, 102, 241, 0.45)');
     gradient.addColorStop(1, 'rgba(99, 102, 241, 0.02)');
@@ -791,7 +807,6 @@ async function handleAddExpenseSubmit(e) {
     const date = elements.addDate.value;
     const notes = elements.addNotes.value.trim();
 
-    // Client-side quick check
     let hasError = false;
     if (!title) {
         setFieldError('addTitle', 'Please enter an expense title.');
@@ -810,7 +825,6 @@ async function handleAddExpenseSubmit(e) {
         hasError = true;
     }
 
-    // Receipt is optional, but if one is chosen it must be valid
     const receiptFile = getValidReceiptFile(elements.addReceipt, 'addReceipt');
     if (receiptFile === false) {
         hasError = true;
@@ -831,8 +845,6 @@ async function handleAddExpenseSubmit(e) {
         if (response.ok && result.status === 'success') {
             showToast('Expense Added', `"${title}" ($${amount.toFixed(2)}) recorded successfully.`, 'success');
 
-            // Upload the receipt as a separate step. The expense is already saved,
-            // so a failed upload only shows a warning and loses nothing.
             if (receiptFile) {
                 const upload = await uploadReceipt(result.expense.id, receiptFile);
                 if (upload.ok) {
@@ -875,11 +887,11 @@ async function openEditModal(id) {
             elements.editDate.value = exp.date;
             elements.editNotes.value = exp.notes || '';
 
-            // Receipt field: clear any previous choice and tell the user if one exists
             elements.editReceipt.value = '';
             elements.editReceiptHint.textContent = exp.receipt_key
                 ? 'A receipt is already attached. Choose a file to replace it.'
                 : '';
+            elements.removeReceiptBtn.classList.toggle('hidden', !exp.receipt_key);
 
             elements.editExpenseModal.classList.remove('hidden');
             refreshIcons();
@@ -897,6 +909,7 @@ function closeEditModal() {
     elements.editExpenseModal.classList.add('hidden');
     elements.editExpenseForm.reset();
     elements.editReceiptHint.textContent = '';
+    elements.removeReceiptBtn.classList.add('hidden');
     clearFormErrors(elements.editExpenseForm);
 }
 
@@ -929,7 +942,6 @@ async function handleEditExpenseSubmit(e) {
         hasError = true;
     }
 
-    // Receipt is optional, but if one is chosen it must be valid
     const receiptFile = getValidReceiptFile(elements.editReceipt, 'editReceipt');
     if (receiptFile === false) {
         hasError = true;
@@ -950,7 +962,6 @@ async function handleEditExpenseSubmit(e) {
         if (response.ok && result.status === 'success') {
             showToast('Expense Updated', `"${title}" has been updated.`, 'success');
 
-            // Upload (or replace) the receipt as a separate step
             if (receiptFile) {
                 const upload = await uploadReceipt(id, receiptFile);
                 if (upload.ok) {
@@ -1077,14 +1088,12 @@ function showToast(title, message, type = 'info') {
         <div class="toast-progress"></div>
     `;
 
-    // Close button event
     const closeBtn = toast.querySelector('.toast-close-btn');
     closeBtn.addEventListener('click', () => removeToast(toast));
 
     elements.toastContainer.appendChild(toast);
     refreshIcons();
 
-    // Auto dismiss after 3.8s
     setTimeout(() => {
         removeToast(toast);
     }, 3800);
