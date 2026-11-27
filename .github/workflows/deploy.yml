@@ -36,6 +36,7 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+
       - name: Inspect OIDC claims
         run: |
           python3 - <<'EOF'
@@ -50,6 +51,7 @@ jobs:
           claims = json.loads(base64.urlsafe_b64decode(payload))
           print({k: claims.get(k) for k in ("iss", "aud", "sub", "repository", "repository_owner")})
           EOF
+
       - name: Configure AWS credentials via OIDC
         uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -88,3 +90,4 @@ jobs:
           aws cloudfront create-invalidation \
             --distribution-id "${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}" \
             --paths "/*"
+            
