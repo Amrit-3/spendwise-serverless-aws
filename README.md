@@ -8,7 +8,7 @@ This is **Project 2** of my cloud portfolio. Project 1 (Flask + PostgreSQL on a 
 
 **Live URL:** https://dgkz6jl1h1kqh.cloudfront.net
 
-![Architecture](docs/architecture.svg)
+![Architecture](docs/architecture.jpg)
 
 <details>
 <summary>Text version of the architecture diagram</summary>
