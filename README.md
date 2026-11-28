@@ -8,42 +8,6 @@ This is **Project 2** of my cloud portfolio. Project 1 (Flask + PostgreSQL on a 
 
 **Live URL:** https://dgkz6jl1h1kqh.cloudfront.net
 
-![Architecture](docs/architecture.jpg)
-
-<details>
-<summary>Text version of the architecture diagram</summary>
-
-```text
-                            USERS (web browser)
-                                    |
-          +-------------------------+-------------------------+
-          | Static files (HTTPS)    | Sign up / Login         | API calls + Bearer JWT
-          v                         v                         v
-  +---------------+        +----------------+      +------------------------+
-  | CloudFront    |        | Amazon Cognito |      | API Gateway HTTP API   |
-  | (OAC + HTTPS) |        | User Pool      |      | (Cognito JWT Authorizer|
-  +---------------+        +----------------+      |  + CORS)               |
-          |                                        +------------------------+
-          v                                                   |
-  +------------------+                                        v
-  | S3 Frontend      |                             +------------------------+
-  | (Private bucket) |                             | 8 AWS Lambda Functions |
-  +------------------+                             | (Python 3.12, arm64)   |
-                                                   +------------------------+
-                                                      /                  \
-                                                     v                    v
-                                          +------------------+   +------------------+
-                                          | Amazon DynamoDB  |   | S3 Receipts      |
-                                          | SpendWiseExpenses|   | (Private bucket) |
-                                          | PK: userId       |   +------------------+
-                                          | SK: expenseId    |            ^
-                                          +------------------+            |
-                                                                          |
-   Browser ---- direct presigned POST (upload) / GET (view) --------------+
-```
-
-</details>
-
 ## Contents
 
 - [Features](#features)
@@ -79,15 +43,41 @@ This is **Project 2** of my cloud portfolio. Project 1 (Flask + PostgreSQL on a 
 
 ## Architecture
 
-The browser loads static files from a private S3 bucket (fronted by CloudFront with Origin Access Control). It signs in directly with Cognito, then calls API Gateway with the Cognito `IdToken` as a bearer token. API Gateway validates the JWT and invokes Lambda functions, which read and write DynamoDB. Receipts never pass through Lambda: Lambda only creates short-lived presigned URLs, and the browser talks to S3 directly.
+![SpendWise Serverless architecture on AWS](docs/architecture.jpg)
 
-**Request flow for `GET /expenses`:**
+<details>
+<summary>Text version of the diagram</summary>
 
-1. The browser signs in to Cognito and receives an `IdToken`. The `authFetch` helper refreshes it if it is within 60 seconds of expiry.
-2. The browser calls API Gateway with `Authorization: Bearer <IdToken>`.
-3. The JWT authorizer checks the issuer, audience, expiry and signature. An invalid or missing token returns `401 Unauthorized`.
-4. API Gateway invokes `spendwise-get-expenses` (payload format 2.0).
-5. Lambda reads the `sub` claim, queries DynamoDB with `userId = sub`, filters and sorts in Python, and returns JSON.
+```text
+                            USERS (web browser)
+                                    |
+          +-------------------------+-------------------------+
+          | Static files (HTTPS)    | Sign up / Login         | API calls + Bearer JWT
+          v                         v                         v
+  +---------------+        +----------------+      +------------------------+
+  | CloudFront    |        | Amazon Cognito |      | API Gateway HTTP API   |
+  | (OAC + HTTPS) |        | User Pool      |      | (Cognito JWT Authorizer|
+  +---------------+        +----------------+      |  + CORS)               |
+          |                                        +------------------------+
+          v                                                   |
+  +------------------+                                        v
+  | S3 Frontend      |                             +------------------------+
+  | (Private bucket) |                             | 8 AWS Lambda Functions |
+  +------------------+                             | (Python 3.12, arm64)   |
+                                                   +------------------------+
+                                                      /                  \
+                                                     v                    v
+                                          +------------------+   +------------------+
+                                          | Amazon DynamoDB  |   | S3 Receipts      |
+                                          | SpendWiseExpenses|   | (Private bucket) |
+                                          | PK: userId       |   +------------------+
+                                          | SK: expenseId    |            ^
+                                          +------------------+            |
+                                                                          |
+   Browser ---- direct presigned POST (upload) / GET (view) --------------+
+```
+
+</details>
 
 ## AWS services used
 
@@ -139,7 +129,7 @@ spendwise-serverless-aws/
 │   ├── auth.js                    # Cognito auth, token refresh, authFetch
 │   └── script.js                  # Dashboard, charts, CSV, direct S3 upload
 ├── docs/
-│   ├── architecture.svg
+│   ├── architecture.jpg
 │   └── screenshots/
 ├── template.yml                   # AWS SAM template
 └── README.md
