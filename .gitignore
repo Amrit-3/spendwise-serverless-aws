@@ -5,3 +5,4 @@ __pycache__/
 .aws-sam/
 .aws-sam/
 samconfig.toml
+.DS_Store
